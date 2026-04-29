@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>选择课程 - 教师互动课堂</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f0f2f5; margin: 0; padding: 40px; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+        #app { background: white; border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,0.12); padding: 40px; width: 100%; max-width: 600px; text-align: center; }
+        h1 { color: #333; margin-bottom: 30px; font-weight: 600; }
+        .course-list { list-style: none; padding: 0; margin: 0; }
+        .course-item { background-color: #f9f9f9; border: 1px solid #ddd; border-radius: 8px; margin-bottom: 15px; transition: all 0.3s ease; }
+        .course-item:hover { transform: translateY(-5px); box-shadow: 0 4px 15px rgba(0,0,0,0.1); border-color: #4A90E2; }
+        .course-link { display: block; padding: 20px; text-decoration: none; color: #333; }
+        .course-title { font-size: 1.5em; font-weight: 500; color: #4A90E2; margin: 0 0 10px; }
+        .course-desc { font-size: 1em; color: #666; margin: 0; }
+        .loading, .error { font-size: 1.2em; color: #888; }
+    </style>
+</head>
+<body>
+
+<div id="app">
+    <h1>选择要进入的课程</h1>
+    <div v-if="loading" class="loading">正在加载课程列表...</div>
+    <div v-if="error" class="error">{{ error }}</div>
+    <ul v-if="courses.length > 0" class="course-list">
+        <li v-for="course in courses" :key="course.id" class="course-item">
+            <!-- 关键修复：这里的链接会生成 classroom.html?course=eleven 这样的地址 -->
+            <a :href="'classroom.html?course=' + course.id" class="course-link">
+                <h2 class="course-title">{{ course.title }}</h2>
+                <p class="course-desc">{{ course.description }}</p>
+            </a>
+        </li>
+    </ul>
+</div>
+
+<script>
+    Vue.createApp({
+        data() {
+            return {
+                courses: [],
+                loading: true,
+                error: null
+            };
+        },
+        async mounted() {
+            try {
+                // 关键修复：从正确的路径 ./data/courses.json 加载数据
+                const response = await fetch('./data/courses.json');
+                if (!response.ok) {
+                    throw new Error('无法加载课程目录，请检查 data/courses.json 文件是否存在。');
+                }
+                this.courses = await response.json();
+            } catch (err) {
+                console.error('加载课程失败:', err);
+                this.error = err.message;
+            } finally {
+                this.loading = false;
+            }
+        }
+    }).mount('#app');
+</script>
+
+</body>
+</html>

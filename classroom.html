@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>教师互动课堂</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.5.1/dist/confetti.browser.min.js"></script>
+    <style>
+        :root { --accent-color: #4A90E2; --danger-color: #D0021B; --warn-color: #F5A623; --success-color: #7ED321; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji'; background-color: #f4f7f9; margin: 0; padding: 20px; display: flex; justify-content: center; align-items: flex-start; }
+        #app { display: flex; gap: 20px; width: 100%; max-width: 1400px; }
+        .main-panel { flex: 3; background: #fff; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); padding: 30px; }
+        .side-panel { flex: 1; display: flex; flex-direction: column; gap: 20px; }
+        .card { background: #fff; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); padding: 25px; }
+        h1, h2 { color: #333; border-bottom: 2px solid #eee; padding-bottom: 10px; margin-top: 0; }
+        .student-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 15px; }
+        .student-card { border: 2px solid #ddd; border-radius: 8px; padding: 10px; text-align: center; cursor: pointer; transition: all 0.2s ease-in-out; position: relative; }
+        .student-card.selected { border-color: var(--accent-color); background-color: #e9f2fe; transform: scale(1.05); box-shadow: 0 2px 10px rgba(74, 144, 226, 0.3); }
+        .student-card.absent { opacity: 0.4; background-color: #f0f0f0; border-style: dashed; }
+        .score-badge { position: absolute; top: -10px; right: -10px; background: var(--accent-color); color: white; border-radius: 50%; width: 24px; height: 24px; line-height: 24px; font-weight: bold; font-size: 14px; }
+        .action-buttons { display: flex; gap: 10px; margin-top: 15px; }
+        .btn { padding: 10px 15px; border: none; border-radius: 6px; cursor: pointer; font-size: 16px; transition: background-color 0.2s; font-weight: 500; }
+        .btn-primary { background-color: var(--accent-color); color: white; }
+        .btn-primary:hover { background-color: #357ABD; }
+        .btn-success { background-color: var(--success-color); color: white; }
+        .btn-danger { background-color: var(--danger-color); color: white; }
+        .btn-warn { background-color: var(--warn-color); color: white; }
+        .btn-secondary { background-color: #e0e0e0; color: #333; }
+        .picker-result { margin-top: 20px; padding: 20px; border: 2px dashed var(--accent-color); border-radius: 8px; text-align: center; background-color: #f8fbff; }
+        .picker-name { font-size: 2.5em; font-weight: bold; color: var(--accent-color); margin: 10px 0; }
+        .countdown { font-size: 3em; font-weight: bold; color: #333; margin: 10px; }
+        .review-mode { border-top: 4px solid var(--warn-color); }
+        .review-message { background-color: #fffbe6; border: 1px solid #ffe58f; padding: 15px; border-radius: 8px; margin-bottom: 20px; }
+        .message-box { padding: 30px; text-align: center; font-size: 1.5em; color: #555; }
+        a.home-link { color: var(--accent-color); text-decoration: none; font-weight: bold; }
+        a.home-link:hover { text-decoration: underline; }
+    </style>
+</head>
+<body>
+
+<div id="app">
+    <div v-if="!isCourseLoaded" class="main-panel message-box">
+        <h1>无法加载课程</h1>
+        <p>请首先返回课程选择页面，选择一门课程进入。</p>
+        <p><a href="./index.html" class="home-link">返回课程选择页</a></p>
+    </div>
+
+    <template v-if="isCourseLoaded">
+        <div class="main-panel">
+            <h1>{{ courseTitle }} - 互动课堂</h1>
+            <div v-if="reviewMode.active" class="review-message">
+                <strong>回音壁审核模式已激活：</strong> 只有您批准的消息才会显示给学生。
+            </div>
+            
+            <section>
+                <h2>学生列表</h2>
+                <div class="student-grid">
+                    <div v-for="student in students" :key="student.id"
+                        class="student-card"
+                        :class="{ 'selected': selectedStudent && selectedStudent.id === student.id, 'absent': student.absent }"
+                        @click="toggleStudentSelection(student)">
+                        {{ student.name }}
+                        <span v-if="student.score > 0" class="score-badge">{{ student.score }}</span>
+                    </div>
+                </div>
+            </section>
+
+            <section v-if="selectedStudent" style="margin-top: 30px;">
+                <h2>操作: {{ selectedStudent.name }}</h2>
+                <div class="action-buttons">
+                    <button @click="addScore(selectedStudent, 1)" class="btn btn-success">+1 分</button>
+                    <button @click="addScore(selectedStudent, -1)" class="btn btn-danger">-1 分</button>
+                    <button @click="toggleAbsence(selectedStudent)" class="btn btn-secondary">
+                        {{ selectedStudent.absent ? '设为出席' : '设为缺席' }}
+                    </button>
+                </div>
+            </section>
+        </div>
+
+        <div class="side-panel">
+            <div class="card">
+                <h2>工具箱</h2>
+                <div class="action-buttons" style="flex-direction: column; align-items: stretch;">
+                    <button @click="startPicker" class="btn btn-primary">随机点名</button>
+                    <button @click="startTimer(300)" class="btn btn-primary">启动5分钟计时</button>
+                    <button @click="startTimer(60)" class="btn btn-primary">启动1分钟计时</button>
+                    <button @click="stopTimer" v-if="timer.active" class="btn btn-warn">停止计时</button>
+                </div>
+                
+                <div v-if="picker.result" class="picker-result">
+                    <p>幸运儿是...</p>
+                    <p class="picker-name">{{ picker.result }}</p>
+                </div>
+
+                <div v-if="timer.active" class="picker-result">
+                    <p>倒计时</p>
+                    <p class="countdown">{{ formattedTime }}</p>
+                </div>
+            </div>
+
+            <div class="card" :class="{ 'review-mode': reviewMode.active }">
+                <h2>回音壁 (审核模式)</h2>
+                <div class="action-buttons">
+                    <button @click="toggleReviewMode" class="btn" :class="reviewMode.active ? 'btn-warn' : 'btn-secondary'">
+                        {{ reviewMode.active ? '关闭审核' : '开启审核' }}
+                    </button>
+                </div>
+            </div>
+
+            <div class="card">
+                <h2>课堂控制</h2>
+                 <div class="action-buttons" style="flex-direction: column; align-items: stretch;">
+                    <button @click="saveState" class="btn btn-primary">保存当前状态</button>
+                    <button @click="resetState" class="btn btn-danger">重置课堂</button>
+                </div>
+            </div>
+        </div>
+    </template>
+</div>
+
+<script>
+    const App = {
+        data() {
+            return {
+                courseId: null,
+                courseTitle: '加载中...',
+                students: [],
+                selectedStudent: null,
+                picker: { interval: null, result: null },
+                timer: { interval: null, remaining: 0, active: false },
+                reviewMode: { active: false },
+                sounds: { correct: null, wrong: null, fanfare: null },
+                isCourseLoaded: false, 
+            };
+        },
+        computed: {
+            formattedTime() {
+                const minutes = Math.floor(this.timer.remaining / 60);
+                const seconds = this.timer.remaining % 60;
+                return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+            },
+            availableStudents() {
+                return this.students.filter(s => !s.absent);
+            }
+        },
+        methods: {
+            loadSounds() { try { this.sounds.correct = new Audio('./sounds/correct.mp3'); this.sounds.wrong = new Audio('./sounds/wrong.mp3'); this.sounds.fanfare = new Audio('./sounds/fanfare.mp3'); } catch (e) { console.warn("无法加载音效文件。"); } },
+            playSound(sound) { if (this.sounds[sound]) { this.sounds[sound].currentTime = 0; this.sounds[sound].play(); } },
+            triggerConfetti() { confetti({ particleCount: 150, spread: 90, origin: { y: 0.6 } }); },
+            toggleStudentSelection(student) { if (student.absent) return; if (this.selectedStudent && this.selectedStudent.id === student.id) { this.selectedStudent = null; } else { this.selectedStudent = student; } },
+            addScore(student, points) { student.score += points; if (points > 0) { this.playSound('correct'); this.triggerConfetti(); } else { this.playSound('wrong'); } this.saveState(); },
+            toggleAbsence(student) { student.absent = !student.absent; if (this.selectedStudent && this.selectedStudent.id === student.id) { this.selectedStudent = null; } this.saveState(); },
+            startPicker() { if (this.availableStudents.length === 0) { alert('没有可点名的学生！'); return; } this.picker.result = null; this.stopPicker(); let counter = 0; this.picker.interval = setInterval(() => { const randomIndex = Math.floor(Math.random() * this.availableStudents.length); this.picker.result = this.availableStudents[randomIndex].name; counter++; if (counter > 20) { this.stopPicker(); const finalStudent = this.students.find(s => s.name === this.picker.result); this.selectedStudent = finalStudent; this.playSound('fanfare'); this.triggerConfetti(); } }, 100); },
+            stopPicker() { clearInterval(this.picker.interval); },
+            startTimer(seconds) { this.stopTimer(); this.timer.remaining = seconds; this.timer.active = true; this.timer.interval = setInterval(() => { this.timer.remaining--; if (this.timer.remaining <= 0) { this.stopTimer(); this.playSound('fanfare'); alert('时间到！'); } }, 1000); },
+            stopTimer() { clearInterval(this.timer.interval); this.timer.active = false; },
+            toggleReviewMode() { this.reviewMode.active = !this.reviewMode.active; this.saveState(); },
+            saveState() { const state = { students: this.students, reviewMode: this.reviewMode }; localStorage.setItem(`classroom_state_${this.courseId}`, JSON.stringify(state)); console.log('状态已保存'); },
+            loadState() { const savedState = localStorage.getItem(`classroom_state_${this.courseId}`); if (savedState) { const state = JSON.parse(savedState); this.students.forEach(student => { const savedStudent = state.students.find(s => s.id === student.id); if (savedStudent) { student.score = savedStudent.score; student.absent = savedStudent.absent; } }); this.reviewMode = state.reviewMode || { active: false }; console.log('状态已加载'); } },
+            resetState() { if (confirm('确定要重置所有学生分数和缺席状态吗？')) { this.students.forEach(s => { s.score = 0; s.absent = false; }); this.reviewMode.active = false; this.saveState(); console.log('课堂已重置'); } },
+            async initializeCourse(courseId) {
+                this.courseId = courseId;
+                try {
+                    const courseModule = await import(`./data/${courseId}.js`);
+                    this.courseTitle = courseModule.default.courseTitle;
+                    this.students = courseModule.default.students.map(student => ({ ...student, score: 0, absent: false }));
+                    this.isCourseLoaded = true;
+                    this.loadState();
+                } catch (error) {
+                    console.error("加载课程数据失败: ", error);
+                    this.isCourseLoaded = false;
+                }
+            }
+        },
+        async mounted() {
+            const params = new URLSearchParams(window.location.search);
+            const courseId = params.get('course');
+            if (courseId) {
+                await this.initializeCourse(courseId);
+            } else {
+                console.log("未在URL中找到course参数。");
+            }
+            this.loadSounds();
+        }
+    };
+    Vue.createApp(App).mount('#app');
+</script>
+
+</body>
+</html>
